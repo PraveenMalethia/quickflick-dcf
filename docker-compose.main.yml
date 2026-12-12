@@ -1,47 +1,65 @@
 name: quickflick
 
+# ══════════════════════════════════════════════════════════════════════════════
+# QuickFlick — PRODUCTION stack (pi2 host, Portainer)
+# Portainer stack "quickflick", git-backed from this repo, entrypoint
+# docker-compose.main.yml.
+# ══════════════════════════════════════════════════════════════════════════════
+#
+# ── DEPLOY SAFETY (read before creating any container by hand) ───────────────
+# Every service below is owned by compose (labels com.docker.compose.*).
+# NEVER hand-create a container using one of these names (docker run --name
+# quickflick-backend-1 …). A hand-made container is missing the compose
+# config-hash label, so `compose up` tries to CREATE a duplicate, the daemon
+# rejects the duplicate name, and the ENTIRE stack update aborts — leaving
+# every service it had already touched stranded in `Created` (site down).
+# Recovery: docker ps -a | grep quickflick → docker rm -f any container with
+# NO com.docker.compose.config-hash label → docker start the `Created` ones →
+# re-run "Update the stack" in Portainer.
+#
+# ── STARTUP ORDER ───────────────────────────────────────────────────────────
+# depends_on uses `condition: service_healthy`, not bare start order, so the
+# backend never boots against a mongod that has not finished electing itself
+# PRIMARY. Healthchecks also make a partially-broken stack visible in
+# `docker ps` / Portainer instead of silently serving 500s.
+#
+# ── LOG ROTATION ────────────────────────────────────────────────────────────
+# Default json-file logging is unbounded; every service caps its logs.
+#
+# ── PRODUCTION ENV (stack.env, set in Portainer) ────────────────────────────
+# NODE_ENV=production is REQUIRED (and ENABLE_DEV_OTP must be UNSET — the dev
+# OTP is fail-closed anyway, but prod must never carry the flag). TRUST_PROXY
+# and ROUTING_BASE_URL are declared in the backend service below so Portainer
+# env drift cannot break rate-limiting or routing.
+# ══════════════════════════════════════════════════════════════════════════════
+
 services:
   mongodb:
     image: mongo:7.0
     restart: unless-stopped
+    # replSet rs0 requires the keyFile to exist inside the volume at boot.
+    # Member host must be the CONTAINER NAME (not localhost) — clients that
+    # receive "localhost" in the replica-set config try to reach themselves
+    # and fail with ECONNREFUSED 127.0.0.1. Fix with rs.reconfig({force:true}).
     command: ["--replSet", "rs0", "--bind_ip_all", "--keyFile", "/data/db/mongo-keyfile"]
     volumes:
       - mongo_data:/data/db
     env_file:
       - stack.env
-
-  backend:
-    image: praveenmalethia/quick-flick-backend:main-771fbc1
-    restart: unless-stopped
-    env_file:
-      - stack.env
-    depends_on:
-      - mongodb
-    volumes:
-      - backend_uploads:/usr/src/app/uploads
-      - backend_logs:/usr/src/app/logs
-
-  admin:
-    image: praveenmalethia/quick-flick-admin:main-ce9aab0
-    restart: unless-stopped
-    env_file:
-      - stack.env
-    depends_on:
-      - backend
-
-  frontend:
-    image: praveenmalethia/quick-flick-frontend:main-4a8ce7a
-    restart: unless-stopped
-    env_file:
-      - stack.env
-    depends_on:
-      - backend
-
-  mongo-express:
-    image: mongo-express
-    restart: unless-stopped
-    env_file:
-      - stack.env
+    stop_grace_period: 60s
+    healthcheck:
+      # ping is permitted pre-authentication on the admin db, so this probe
+      # does not depend on credentials being present/correct.
+      test: ["CMD-SHELL", "mongosh mongodb://127.0.0.1:27017/admin --quiet --eval 'db.adminCommand({ping:1}).ok' | grep -q 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 6
+      start_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
 
   redis:
     image: redis:7-alpine
@@ -49,25 +67,186 @@ services:
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
-  # Self-hosted OSRM router (Northern India extract) — route polylines
-  # for the admin tracking map. Serves standard OSRM API on :3000.
-  # env_file supplies OSRM_ALGORITHM=MLD — the CH graph (~2.5GB RSS) is
-  # OOM-killed on this 16GB zero-swap host; MLD loads in ~1.2GB.
+  backend:
+    image: praveenmalethia/quick-flick-backend:main-771fbc1
+    restart: unless-stopped
+    env_file:
+      - stack.env
+    environment:
+      # Authoritative over stack.env — Portainer regenerates stack.env from
+      # its UI env list on every deploy, so these cannot be lost:
+      # - TRUST_PROXY=1: the API is always behind the nginx proxy (one hop);
+      #   without it every client shares one rate-limit bucket (req.ip is the
+      #   proxy IP). NEVER unset for this topology.
+      # - ROUTING_BASE_URL: self-hosted OSRM container on this network.
+      TRUST_PROXY: "1"
+      ROUTING_BASE_URL: "http://osrm:3000/route/v1/driving"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - backend_uploads:/usr/src/app/uploads
+      - backend_logs:/usr/src/app/logs
+    healthcheck:
+      # Image ships wget + node but NOT curl or bash. /api/config is a public
+      # endpoint that returns 200 without auth.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/config"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 45s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  admin:
+    image: praveenmalethia/quick-flick-admin:main-ce9aab0
+    restart: unless-stopped
+    env_file:
+      - stack.env
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1/"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  frontend:
+    image: praveenmalethia/quick-flick-frontend:main-4a8ce7a
+    restart: unless-stopped
+    env_file:
+      - stack.env
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3000/"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # NOTE: mongo-express is intentionally NOT part of the production stack
+  # (production-readiness audit 2026-12-11: an unauthenticated DB admin UI has
+  # no place in prod). Inspect prod data via mongosh inside the mongodb
+  # container, or stand mongo-express up on localhost/VPN only when needed.
+  # mongo-express: ...
+
+  # Nightly backups: 03:30 IST — gzipped mongodump of the whole DB plus a
+  # tarball of the uploads volume, 7-day retention, stored on the
+  # mongo_backup volume. Copy that volume off-host (rclone/S3) — see README
+  # "Backups & restore drill".
+  mongo-backup:
+    image: mongo:7.0
+    restart: unless-stopped
+    env_file:
+      - stack.env
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    volumes:
+      - mongo_backup:/backup
+      - backend_uploads:/uploads:ro
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        while true; do
+          now="$(date +%H:%M)"
+          today="$(date +%Y%m%d)"
+          last="/tmp/.last-backup"
+          if [ "$$now" = "03:30" ] && [ "$(cat "$$last" 2>/dev/null || echo 0)" != "$$today" ]; then
+            echo "$$today" > "$$last"
+            ts="$(date +%Y%m%d_%H%M)"
+            echo "[backup] starting DB dump $$ts"
+            if mongodump --uri "$$MONGO_URI" --gzip --archive="/backup/qf_$${ts}.gz" 2>/tmp/.backup-err; then
+              echo "[backup] DB dump ok"
+            else
+              echo "[backup] DB dump FAILED: $(cat /tmp/.backup-err)" >&2
+            fi
+            echo "[backup] starting uploads tar $$ts"
+            if tar -czf "/backup/uploads_$${ts}.tar.gz" -C /uploads . 2>/tmp/.backup-err; then
+              echo "[backup] uploads tar ok"
+            else
+              echo "[backup] uploads tar FAILED: $(cat /tmp/.backup-err)" >&2
+            fi
+            ls -1t /backup/qf_*.gz 2>/dev/null | tail -n +8 | xargs -r rm -f
+            ls -1t /backup/uploads_*.tar.gz 2>/dev/null | tail -n +8 | xargs -r rm -f
+          fi
+          sleep 60
+        done
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Self-hosted OSRM router (Northern India extract) — route polylines for the
+  # admin tracking map and the customer order screen. Serves the standard OSRM
+  # API on :3000.
+  #
+  # env_file supplies OSRM_ALGORITHM=MLD. The CH graph (~2.5GB RSS) gets
+  # OOM-killed on this 16GB host; MLD loads in ~1.2GB. Do NOT drop the env_file
+  # or OSRM silently falls back to CH and dies in a crash loop.
   osrm:
     image: praveenmalethia/quick-flick-osrm:main-3d2614f
     restart: unless-stopped
     env_file:
       - stack.env
+    healthcheck:
+      # Minimal Debian image: no curl, no wget, no nc. bash + timeout are
+      # present, so probe the listening socket directly.
+      test: ["CMD-SHELL", "timeout 4 bash -c 'exec 3<>/dev/tcp/127.0.0.1/3000'"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      # Generous: the MLD graph takes ~60-90s to memory-map and load.
+      start_period: 120s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   mongo_data:
   backend_uploads:
   backend_logs:
   redis_data:
+  mongo_backup:
 
 networks:
   default:
     ipam:
       config:
+        # Fixed subnet: the reverse proxy (NPM) reaches these containers on
+        # 10.21.0.x. Changing this breaks every quickflick subdomain.
         - subnet: 10.21.0.0/16

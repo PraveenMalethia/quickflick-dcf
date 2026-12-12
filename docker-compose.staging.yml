@@ -103,11 +103,14 @@ services:
       # credentials and fails — logins on staging break.
       #
       # Declared HERE, in the compose service, so it cannot be lost:
-      # Portainer regenerates stack.env from its own UI env list on every
+      # Portainer regenerates stack.env from its UI env list on every
       # deploy, so anything set only in that file disappears on redeploy.
       # `environment:` always wins over `env_file:`, making this authoritative.
       # Staging-only file — production uses docker-compose.main.yml.
       ENABLE_DEV_OTP: "true"
+      # Same authoritative pattern for the proxy/routing pair (prod compose too).
+      TRUST_PROXY: "1"
+      ROUTING_BASE_URL: "http://osrm:3000/route/v1/driving"
     depends_on:
       mongodb:
         condition: service_healthy
