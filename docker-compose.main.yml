@@ -116,7 +116,7 @@ services:
         max-file: "5"
 
   admin:
-    image: praveenmalethia/quick-flick-admin:main-992746c
+    image: praveenmalethia/quick-flick-admin:main-87551c0
     restart: unless-stopped
     env_file:
       - stack.env
