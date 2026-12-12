@@ -80,7 +80,7 @@ services:
         max-file: "3"
 
   backend:
-    image: praveenmalethia/quick-flick-backend:main-771fbc1
+    image: praveenmalethia/quick-flick-backend:main-f10b22b
     restart: unless-stopped
     env_file:
       - stack.env
