@@ -91,7 +91,7 @@ services:
         max-file: "3"
 
   backend:
-    image: praveenmalethia/quick-flick-backend:staging-c388c3e
+    image: praveenmalethia/quick-flick-backend:staging-daeb17a
     restart: unless-stopped
     env_file:
       - stack.env
