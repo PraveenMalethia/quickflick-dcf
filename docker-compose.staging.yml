@@ -113,6 +113,11 @@ services:
       # regen, staging would silently switch to Twilio mode (no creds) and
       # every login would 503. environment: wins over env_file:.
       NODE_ENV: "staging"
+      # BullMQ worker connection — 'redis' is the compose service alias on this
+      # network. REDIS_URL is parsed by the queue layer too now, but these pins
+      # keep the worker path deterministic like the other authoritative vars.
+      REDIS_HOST: "redis"
+      REDIS_PORT: "6379"
       # Same authoritative pattern for the proxy/routing pair (prod compose too).
       TRUST_PROXY: "1"
       ROUTING_BASE_URL: "http://osrm:3000/route/v1/driving"

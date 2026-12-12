@@ -96,6 +96,11 @@ services:
       # O2 — defense in depth; the image default is already production).
       NODE_ENV: "production"
       ENABLE_DEV_OTP: "false"
+      # BullMQ worker connection — 'redis' is the compose service alias on this
+      # network (see staging compose; REDIS_URL is parsed by the queue layer
+      # too, these pins are the deterministic fallback).
+      REDIS_HOST: "redis"
+      REDIS_PORT: "6379"
       TRUST_PROXY: "1"
       ROUTING_BASE_URL: "http://osrm:3000/route/v1/driving"
     depends_on:
