@@ -91,6 +91,11 @@ services:
       #   without it every client shares one rate-limit bucket (req.ip is the
       #   proxy IP). NEVER unset for this topology.
       # - ROUTING_BASE_URL: self-hosted OSRM container on this network.
+      # NODE_ENV=production + ENABLE_DEV_OTP=false: the static OTP 123456 must
+      # be IMPOSSIBLE in prod even if Portainer env drifts (staging-readiness
+      # O2 — defense in depth; the image default is already production).
+      NODE_ENV: "production"
+      ENABLE_DEV_OTP: "false"
       TRUST_PROXY: "1"
       ROUTING_BASE_URL: "http://osrm:3000/route/v1/driving"
     depends_on:

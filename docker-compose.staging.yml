@@ -108,6 +108,11 @@ services:
       # `environment:` always wins over `env_file:`, making this authoritative.
       # Staging-only file — production uses docker-compose.main.yml.
       ENABLE_DEV_OTP: "true"
+      # Authoritative env-mode pin (staging-readiness O1): the image default is
+      # NODE_ENV=production. If stack.env ever loses NODE_ENV on a Portainer
+      # regen, staging would silently switch to Twilio mode (no creds) and
+      # every login would 503. environment: wins over env_file:.
+      NODE_ENV: "staging"
       # Same authoritative pattern for the proxy/routing pair (prod compose too).
       TRUST_PROXY: "1"
       ROUTING_BASE_URL: "http://osrm:3000/route/v1/driving"
