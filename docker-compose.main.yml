@@ -133,7 +133,7 @@ services:
         max-file: "5"
 
   admin:
-    image: praveenmalethia/quick-flick-admin:main-34cd59c
+    image: praveenmalethia/quick-flick-admin:main-34402a0
     restart: unless-stopped
     mem_limit: 128m
     env_file:
