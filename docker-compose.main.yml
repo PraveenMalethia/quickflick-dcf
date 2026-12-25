@@ -41,7 +41,10 @@ services:
     # Member host must be the CONTAINER NAME (not localhost) — clients that
     # receive "localhost" in the replica-set config try to reach themselves
     # and fail with ECONNREFUSED 127.0.0.1. Fix with rs.reconfig({force:true}).
-    command: ["--replSet", "rs0", "--bind_ip_all", "--keyFile", "/data/db/mongo-keyfile"]
+    # Memory limits (single 16GB host): mongod's WiredTiger cache is capped at
+    # 4GB and the container at 6g so it cannot crowd out backend/osrm/redis.
+    command: ["--replSet", "rs0", "--bind_ip_all", "--keyFile", "/data/db/mongo-keyfile", "--wiredTigerCacheSizeGB", "4"]
+    mem_limit: 6g
     volumes:
       - mongo_data:/data/db
     env_file:
@@ -64,7 +67,8 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "768mb", "--maxmemory-policy", "allkeys-lru"]
+    mem_limit: 1g
     volumes:
       - redis_data:/data
     healthcheck:
@@ -103,6 +107,9 @@ services:
       REDIS_PORT: "6379"
       TRUST_PROXY: "1"
       ROUTING_BASE_URL: "http://osrm:3000/route/v1/driving"
+      # Cap V8 heap below the container limit so GC runs instead of OOM-kill.
+      NODE_OPTIONS: "--max-old-space-size=1536"
+    mem_limit: 2g
     depends_on:
       mongodb:
         condition: service_healthy
@@ -128,6 +135,7 @@ services:
   admin:
     image: praveenmalethia/quick-flick-admin:main-34cd59c
     restart: unless-stopped
+    mem_limit: 128m
     env_file:
       - stack.env
     depends_on:
@@ -148,6 +156,7 @@ services:
   frontend:
     image: praveenmalethia/quick-flick-frontend:main-b0bc256
     restart: unless-stopped
+    mem_limit: 128m
     env_file:
       - stack.env
     depends_on:
@@ -178,8 +187,13 @@ services:
   mongo-backup:
     image: mongo:7.0
     restart: unless-stopped
+    mem_limit: 256m
     env_file:
       - stack.env
+    environment:
+      # The backup loop compares local `date +%H:%M` against "03:30" — without
+      # TZ the container clock is UTC, so the job fired at 03:30 UTC (09:00 IST).
+      TZ: "Asia/Kolkata"
     depends_on:
       mongodb:
         condition: service_healthy
@@ -229,6 +243,7 @@ services:
   osrm:
     image: praveenmalethia/quick-flick-osrm:main-3d2614f
     restart: unless-stopped
+    mem_limit: 2g
     env_file:
       - stack.env
     healthcheck:

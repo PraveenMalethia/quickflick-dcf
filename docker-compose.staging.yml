@@ -52,7 +52,8 @@ services:
     # Member host must be the CONTAINER NAME (not localhost) — clients that
     # receive "localhost" in the replica-set config try to reach themselves and
     # fail with ECONNREFUSED 127.0.0.1. Fix with rs.reconfig({force:true}).
-    command: ["--replSet", "rs0", "--bind_ip_all", "--keyFile", "/data/db/mongo-keyfile"]
+    command: ["--replSet", "rs0", "--bind_ip_all", "--keyFile", "/data/db/mongo-keyfile", "--wiredTigerCacheSizeGB", "4"]
+    mem_limit: 6g
     volumes:
       - mongo_data:/data/db
     env_file:
@@ -75,7 +76,8 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "768mb", "--maxmemory-policy", "allkeys-lru"]
+    mem_limit: 1g
     volumes:
       - redis_data:/data
     healthcheck:
@@ -121,6 +123,9 @@ services:
       # Same authoritative pattern for the proxy/routing pair (prod compose too).
       TRUST_PROXY: "1"
       ROUTING_BASE_URL: "http://osrm:3000/route/v1/driving"
+      # Cap V8 heap below the container limit so GC runs instead of OOM-kill.
+      NODE_OPTIONS: "--max-old-space-size=1536"
+    mem_limit: 2g
     depends_on:
       mongodb:
         condition: service_healthy
@@ -146,6 +151,7 @@ services:
   admin:
     image: praveenmalethia/quick-flick-admin:staging-34cd59c
     restart: unless-stopped
+    mem_limit: 128m
     env_file:
       - stack.env
     depends_on:
@@ -166,6 +172,7 @@ services:
   frontend:
     image: praveenmalethia/quick-flick-frontend:staging-df76b89
     restart: unless-stopped
+    mem_limit: 128m
     env_file:
       - stack.env
     depends_on:
@@ -188,6 +195,7 @@ services:
     # pull a new major release and break the admin DB UI.
     image: mongo-express:1.0.2
     restart: unless-stopped
+    mem_limit: 128m
     env_file:
       - stack.env
     depends_on:
@@ -216,6 +224,7 @@ services:
   osrm:
     image: praveenmalethia/quick-flick-osrm:staging-d5f52de
     restart: unless-stopped
+    mem_limit: 2g
     env_file:
       - stack.env
     healthcheck:
