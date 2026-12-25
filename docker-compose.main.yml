@@ -243,7 +243,7 @@ services:
   osrm:
     image: praveenmalethia/quick-flick-osrm:main-3d2614f
     restart: unless-stopped
-    mem_limit: 2g
+    mem_limit: 3g
     env_file:
       - stack.env
     healthcheck:
