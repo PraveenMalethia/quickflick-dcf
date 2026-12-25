@@ -154,7 +154,7 @@ services:
         max-file: "3"
 
   frontend:
-    image: praveenmalethia/quick-flick-frontend:main-b0bc256
+    image: praveenmalethia/quick-flick-frontend:main-f93116d
     restart: unless-stopped
     mem_limit: 128m
     env_file:
