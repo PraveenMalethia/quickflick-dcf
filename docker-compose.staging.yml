@@ -149,7 +149,7 @@ services:
         max-file: "5"
 
   admin:
-    image: praveenmalethia/quick-flick-admin:staging-33e3b29
+    image: praveenmalethia/quick-flick-admin:staging-c1051e0
     restart: unless-stopped
     mem_limit: 128m
     env_file:
