@@ -52,7 +52,7 @@ services:
     # Member host must be the CONTAINER NAME (not localhost) — clients that
     # receive "localhost" in the replica-set config try to reach themselves and
     # fail with ECONNREFUSED 127.0.0.1. Fix with rs.reconfig({force:true}).
-    command: ["--replSet", "rs0", "--bind_ip_all", "--keyFile", "/data/db/mongo-keyfile", "--wiredTigerCacheSizeGB", "4"]
+    command: ["--replSet", "rs0", "--bind_ip_all", "--keyFile", "/data/db/mongo-keyfile", "--wiredTigerCacheSizeGB", "0.5"]
     mem_limit: 6g
     volumes:
       - mongo_data:/data/db
@@ -218,13 +218,21 @@ services:
   # admin tracking map and the customer order screen. Serves the standard OSRM
   # API on :3000.
   #
-  # env_file supplies OSRM_ALGORITHM=MLD. The CH graph (~2.5GB RSS) gets
-  # OOM-killed on this 16GB host; MLD loads in ~1.2GB. Do NOT drop the env_file
-  # or OSRM silently falls back to CH and dies in a crash loop.
+  # env_file supplies OSRM_ALGORITHM=MLD. CH (~2.5GB RSS) OOM-kills on this
+  # 16GB host, so MLD is required; MLD also needs ~2.5GB when fully loaded.
+  # Do NOT drop the env_file or OSRM silently falls back to CH and crash-loops.
+  # --mmap=1 makes osrm-routed read the graph straight from disk instead of
+  # holding it in RAM/swap. First route after an idle period is slower; results
+  # are unchanged. Keep the double $$ so the shell inside the container expands
+  # the env vars (compose would otherwise interpolate them on the host).
   osrm:
     image: praveenmalethia/quick-flick-osrm:staging-d5f52de
     restart: unless-stopped
     mem_limit: 3g
+    command:
+      - sh
+      - -c
+      - osrm-routed --algorithm $${OSRM_ALGORITHM} --port $${OSRM_PORT} --mmap=1 /data/extract.osrm
     env_file:
       - stack.env
     healthcheck:
