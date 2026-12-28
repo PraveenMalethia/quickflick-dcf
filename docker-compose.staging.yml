@@ -226,7 +226,7 @@ services:
   # are unchanged. Keep the double $$ so the shell inside the container expands
   # the env vars (compose would otherwise interpolate them on the host).
   osrm:
-    image: praveenmalethia/quick-flick-osrm:staging-d5f52de
+    image: praveenmalethia/quick-flick-osrm:staging-3c0ca5c
     restart: unless-stopped
     mem_limit: 3g
     command:
